@@ -161,23 +161,6 @@
           # (unpins_perf.c). busybox comes as one relocatable object whose
           # only globals are its entry points: perf and busybox both define
           # xmalloc and the like.
-          relocatable = { name, entries, objs, libs }: ''
-            $LD -r -o ${name}.o -u main --start-group ${objs} --end-group
-            $OBJCOPY ${p.lib.concatMapStrings (e: "--redefine-sym ${e.from}=${e.to} ") entries}${name}.o
-            $OBJCOPY ${p.lib.concatMapStrings (e: "--keep-global-symbol=${e.to} ") entries}${name}.o
-            echo ${libs} > ${name}.libs
-          '';
-          objOnly = name: {
-            installPhase = ''
-              install -Dm644 ${name}.o ${name}.libs -t $out/lib
-            '';
-            outputs = [ "out" ];
-            postInstall = "";
-            separateDebugInfo = false;
-            doCheck = false;
-            doInstallCheck = false;
-            dontFixup = true;
-          };
           bbApplets = [
             # GNU tar reads a .tar.bz2 without -j and stores names past 100 bytes
             "TAR" "FEATURE_TAR_CREATE" "FEATURE_TAR_FROM" "FEATURE_SEAMLESS_BZ2" "BZIP2"
@@ -199,7 +182,7 @@
           busybox = (p.busybox.override {
             enableMinimal = true;
             extraConfig = p.lib.concatMapStrings (c: "CONFIG_${c} y\n") bbApplets;
-          }).overrideAttrs (o: objOnly "busybox" // {
+          }).overrideAttrs (o: {
             pname = "busybox-for-perf";
             patches = o.patches ++ [
               # the catalog busybox's fixdep patch
@@ -216,16 +199,20 @@
             postBuild = ''
               line=$(sed -n 's/.*-o busybox_unstripped //p' busybox_unstripped.out | tr ' ' '\n')
               objs=$(echo "$line" | grep -E '\.(o|a)$')
-              libs=$(echo "$line" | grep -E '^-l' | awk '!seen[$0]++' || true)
-            '' + relocatable {
-              name = "busybox";
-              entries = [
-                { from = "main"; to = "unpins_bb_main"; }
-                { from = "unpins_bb_is_applet"; to = "unpins_bb_is_applet"; }
-              ];
-              objs = "$objs";
-              libs = "$libs";
-            };
+              $LD -r -o busybox.o -u main --start-group $objs --end-group
+              $OBJCOPY --redefine-sym main=unpins_bb_main busybox.o
+              $OBJCOPY --keep-global-symbol=unpins_bb_main --keep-global-symbol=unpins_bb_is_applet busybox.o
+              echo "$line" | grep -E '^-l' | awk '!seen[$0]++' > busybox.libs || true
+            '';
+            installPhase = ''
+              install -Dm644 busybox.o busybox.libs -t $out/lib
+            '';
+            outputs = [ "out" ];
+            postInstall = "";
+            separateDebugInfo = false;
+            doCheck = false;
+            doInstallCheck = false;
+            dontFixup = true;
           });
         in
         (p.perf.override {
