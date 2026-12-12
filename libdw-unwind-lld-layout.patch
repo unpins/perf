@@ -16,7 +16,7 @@ executable segment's program header.
  #include "debug.h"
  #include "dso.h"
  #include <dwarf-regs.h>
-@@ -67,9 +69,59 @@
+@@ -67,9 +69,61 @@ static const Dwfl_Callbacks offline_callbacks = {
  	// .find_elf is not set as we use dwfl_report_elf() instead.
  };
  
@@ -54,10 +54,12 @@ executable segment's program header.
 +	return false;
 +}
 +
++/* A JIT dump's ELF is placed at the map start itself (see below). */
 +static Dwfl_Module *report_elf(struct unwind_info *ui, struct dso *dso,
-+			       const char *filename, struct map *map, Dwarf_Addr base)
++			       const char *filename, struct map *map, Dwarf_Addr base,
++			       bool jit)
 +{
-+	int fd = open(filename, O_RDONLY);
++	int fd = jit ? -1 : open(filename, O_RDONLY);
 +
 +	if (fd >= 0) {
 +		Elf *elf = elf_begin(fd, ELF_C_READ_MMAP, NULL);
@@ -76,7 +78,7 @@ executable segment's program header.
  	Dwfl_Module *mod;
  	struct dso *dso = NULL;
  	Dwarf_Addr base;
-@@ -92,16 +144,20 @@
+@@ -92,17 +146,24 @@ static int __report_module(struct addr_location *al, u64 ip,
  	 * a different code in another DSO.  So just use the map->start
  	 * directly to pick the correct one.
  	 */
@@ -90,16 +92,23 @@ executable segment's program header.
  	mod = dwfl_addrmodule(ui->dwfl, ip);
  	if (mod) {
 -		Dwarf_Addr s;
+-
+-		dwfl_module_info(mod, NULL, &s, NULL, NULL, NULL, NULL, NULL);
+-		if (s != base)
 +		Dwarf_Addr s, b;
- 
- 		dwfl_module_info(mod, NULL, &s, NULL, NULL, NULL, NULL, NULL);
++		const char *name;
++
++		name = dwfl_module_info(mod, NULL, &s, NULL, NULL, NULL, NULL, NULL);
++		/* the base below comes from mod's own ELF: a stale module left
++		 * by another DSO at this address would match itself */
 +		if (!jit && elf_module_base(dwfl_module_getelf(mod, &b), map__start(al->map),
 +					    map__pgoff(al->map), &b))
 +			base = b;
- 		if (s != base)
++		if (s != base || strcmp(name, dso__short_name(dso)))
  			mod = NULL;
  	}
-@@ -111,17 +167,16 @@
+ 
+@@ -111,17 +172,14 @@ static int __report_module(struct addr_location *al, u64 ip,
  
  		__symbol__join_symfs(filename, sizeof(filename), dso__long_name(dso));
  		/* Don't hang up on device files like /dev/dri/renderD128. */
@@ -108,9 +117,7 @@ executable segment's program header.
 -					      base, false);
 -		}
 +		if (is_regular_file(filename))
-+			mod = jit ? dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename,
-+						    -1, base, false)
-+				  : report_elf(ui, dso, filename, al->map, base);
++			mod = report_elf(ui, dso, filename, al->map, base, jit);
  	}
  	if (!mod) {
  		char filename[PATH_MAX];
@@ -118,7 +125,7 @@ executable segment's program header.
  		if (dso__build_id_filename(dso, filename, sizeof(filename), false))
 -			mod = dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename, -1,
 -					      base, false);
-+			mod = report_elf(ui, dso, filename, al->map, base);
++			mod = report_elf(ui, dso, filename, al->map, base, jit);
  	}
  
  	if (mod) {
