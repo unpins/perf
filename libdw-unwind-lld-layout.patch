@@ -1,0 +1,124 @@
+The DWARF unwinder reports each DSO at map start - pgoff, which is its load
+address only when p_vaddr == p_offset (GNU ld). lld shifts each segment's
+p_vaddr by a page, so the same DSO is reported again at a second base and
+libdwfl refuses it ("address range overlaps an existing module"): stacks
+through lld-linked code stop after one frame. Derive the base from the
+executable segment's program header.
+
+--- a/tools/perf/util/unwind-libdw.c
++++ b/tools/perf/util/unwind-libdw.c
+@@ -5,6 +5,8 @@
+ #include <elfutils/libdwfl.h>
+ #include <inttypes.h>
+ #include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
+ #include "debug.h"
+ #include "dso.h"
+ #include <dwarf-regs.h>
+@@ -67,9 +69,59 @@
+ 	// .find_elf is not set as we use dwfl_report_elf() instead.
+ };
+ 
++/*
++ * Where dwfl_report_elf() wants @elf's lowest PT_LOAD when the executable
++ * segment holding file offset @pgoff is mapped at @start. That is
++ * start - pgoff only when p_vaddr == p_offset, as GNU ld lays segments out;
++ * lld shifts each segment's p_vaddr past the previous one's page.
++ */
++static bool elf_module_base(Elf *elf, u64 start, u64 pgoff, Dwarf_Addr *base)
++{
++	Dwarf_Addr low = 0;
++	bool have_low = false;
++	size_t i, n;
++
++	if (!elf || elf_getphdrnum(elf, &n))
++		return false;
++	for (i = 0; i < n; i++) {
++		GElf_Phdr ph;
++		u64 align;
++
++		if (!gelf_getphdr(elf, i, &ph) || ph.p_type != PT_LOAD)
++			continue;
++		align = ph.p_align ?: 1;
++		if (!have_low) {
++			low = ph.p_vaddr & -align;
++			have_low = true;
++		}
++		if (!(ph.p_flags & PF_X) || pgoff >= ph.p_offset + ph.p_filesz ||
++		    ph.p_offset >= pgoff + align)
++			continue;
++		*base = start - ph.p_vaddr + ph.p_offset - pgoff + low;
++		return true;
++	}
++	return false;
++}
++
++static Dwfl_Module *report_elf(struct unwind_info *ui, struct dso *dso,
++			       const char *filename, struct map *map, Dwarf_Addr base)
++{
++	int fd = open(filename, O_RDONLY);
++
++	if (fd >= 0) {
++		Elf *elf = elf_begin(fd, ELF_C_READ_MMAP, NULL);
++
++		elf_module_base(elf, map__start(map), map__pgoff(map), &base);
++		elf_end(elf);
++		close(fd);
++	}
++	return dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename, -1, base, false);
++}
++
+ static int __report_module(struct addr_location *al, u64 ip,
+ 			    struct unwind_info *ui)
+ {
++	bool jit;
+ 	Dwfl_Module *mod;
+ 	struct dso *dso = NULL;
+ 	Dwarf_Addr base;
+@@ -92,16 +144,20 @@
+ 	 * a different code in another DSO.  So just use the map->start
+ 	 * directly to pick the correct one.
+ 	 */
+-	if (!strncmp(dso__long_name(dso), "/tmp/jitted-", 12))
++	jit = !strncmp(dso__long_name(dso), "/tmp/jitted-", 12);
++	if (jit)
+ 		base = map__start(al->map);
+ 	else
+ 		base = map__start(al->map) - map__pgoff(al->map);
+ 
+ 	mod = dwfl_addrmodule(ui->dwfl, ip);
+ 	if (mod) {
+-		Dwarf_Addr s;
++		Dwarf_Addr s, b;
+ 
+ 		dwfl_module_info(mod, NULL, &s, NULL, NULL, NULL, NULL, NULL);
++		if (!jit && elf_module_base(dwfl_module_getelf(mod, &b), map__start(al->map),
++					    map__pgoff(al->map), &b))
++			base = b;
+ 		if (s != base)
+ 			mod = NULL;
+ 	}
+@@ -111,17 +167,16 @@
+ 
+ 		__symbol__join_symfs(filename, sizeof(filename), dso__long_name(dso));
+ 		/* Don't hang up on device files like /dev/dri/renderD128. */
+-		if (is_regular_file(filename)) {
+-			mod = dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename, -1,
+-					      base, false);
+-		}
++		if (is_regular_file(filename))
++			mod = jit ? dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename,
++						    -1, base, false)
++				  : report_elf(ui, dso, filename, al->map, base);
+ 	}
+ 	if (!mod) {
+ 		char filename[PATH_MAX];
+ 
+ 		if (dso__build_id_filename(dso, filename, sizeof(filename), false))
+-			mod = dwfl_report_elf(ui->dwfl, dso__short_name(dso), filename, -1,
+-					      base, false);
++			mod = report_elf(ui, dso, filename, al->map, base);
+ 	}
+ 
+ 	if (mod) {

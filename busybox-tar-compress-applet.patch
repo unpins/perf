@@ -1,0 +1,18 @@
+tar runs its compressor as a program on PATH, never as an applet: an xz
+applet only decompresses. The gzip and bzip2 applets do compress, so for
+those tar re-runs the binary that carries them (perf archive's
+`tar cjf`), and needs no bzip2 installed.
+
+--- a/archival/tar.c
++++ b/archival/tar.c
+@@ -618,6 +618,10 @@
+ 		// if xz is an enabled applet, it'll be a version which
+ 		// can only decompress. We do need to execute external
+ 		// program, not applet.
++		/* unpins: the gzip and bzip2 applets do compress (and fall
++		 * back to PATH themselves when the re-run fails) */
++		if (strcmp(gzip, "gzip") == 0 || strcmp(gzip, "bzip2") == 0)
++			BB_EXECLP(gzip, gzip, "-f", (char *)0);
+ 		execlp(gzip, gzip, "-f", (char *)0);
+ 
+ 		vfork_exec_errno = errno;

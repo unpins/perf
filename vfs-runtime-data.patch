@@ -1,0 +1,58 @@
+perf report's tips and perf trace's syscall groups (-e file, -e string) are
+read from the install prefix; here that prefix is the unpin-vfs mount, served
+from the ZIP embedded in the binary. Both reach the files through strlist
+(fopen, access) and one access() in builtin-trace.c.
+
+--- a/tools/perf/builtin-trace.c
++++ b/tools/perf/builtin-trace.c
+@@ -87,6 +87,10 @@
+ #include <perf/mmap.h>
+ #include <tools/libc_compat.h>
+ 
++/* unpin-vfs: the tree under the install prefix is embedded in the binary. */
++extern FILE *unpin_vfs_fopen(const char *path, const char *mode);
++extern int unpin_vfs_access(const char *path, int mode);
++
+ #ifdef HAVE_LIBTRACEEVENT
+ #include <event-parse.h>
+ #endif
+@@ -5382,7 +5386,7 @@
+ 			s = fmt->name;
+ 		} else {
+ 			path__join(group_name, sizeof(group_name), strace_groups_dir, s);
+-			if (access(group_name, R_OK) == 0)
++			if (unpin_vfs_access(group_name, R_OK) == 0)
+ 				list = 1;
+ 		}
+ do_concat:
+--- a/tools/perf/util/strlist.c
++++ b/tools/perf/util/strlist.c
+@@ -11,6 +11,10 @@
+ #include <unistd.h>
+ #include <linux/zalloc.h>
+ 
++/* unpin-vfs: the tree under the install prefix is embedded in the binary. */
++extern FILE *unpin_vfs_fopen(const char *path, const char *mode);
++extern int unpin_vfs_access(const char *path, int mode);
++
+ static
+ struct rb_node *strlist__node_new(struct rblist *rblist __maybe_unused, const void *entry)
+ {
+@@ -63,7 +67,7 @@
+ {
+ 	char entry[1024];
+ 	int err;
+-	FILE *fp = fopen(filename, "r");
++	FILE *fp = unpin_vfs_fopen(filename, "r");
+ 
+ 	if (fp == NULL)
+ 		return -errno;
+@@ -116,7 +120,7 @@
+ 		if (asprintf(&subst, "%s/%s", subst_dir, s) < 0)
+ 			goto out;
+ 
+-		if (access(subst, F_OK) == 0) {
++		if (unpin_vfs_access(subst, F_OK) == 0) {
+ 			err = strlist__load(slist, subst);
+ 			goto out;
+ 		}

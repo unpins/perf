@@ -1,0 +1,37 @@
+Hooks for unpins_perf.c: main first hands this process to a busybox applet
+(the shell included) when it was re-run as one, and a dashed command whose
+script is in the embedded ZIP (perf archive, perf iostat) runs in busybox's
+ash.
+
+--- a/tools/perf/perf.c
++++ b/tools/perf/perf.c
+@@ -39,6 +39,10 @@
+ #include <linux/string.h>
+ #include <linux/zalloc.h>
+ 
++/* unpins_perf.c */
++int unpins_perf_dispatch(int argc, const char **argv, int *rc);
++void unpins_perf_run_script(const char *exec_path, const char **argv);
++
+ static int use_pager = -1;
+ static FILE *debug_fp = NULL;
+ 
+@@ -417,6 +421,8 @@
+ 	tmp = argv[0];
+ 	argv[0] = cmd;
+ 
++	unpins_perf_run_script(get_argv_exec_path(), argv);
++
+ 	/*
+ 	 * if we fail because the command is not found, it is
+ 	 * OK to return. Otherwise, we just pass along the status code.
+@@ -457,6 +463,9 @@
+ 	int err, done_help = 0;
+ 	const char *cmd;
+ 
++	if (unpins_perf_dispatch(argc, argv, &err))
++		return err;
++
+ 	perf_debug_setup();
+ 
+ 	/* libsubcmd init */

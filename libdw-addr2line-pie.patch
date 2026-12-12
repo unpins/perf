@@ -1,0 +1,37 @@
+perf's libdw srcline asks dwfl_addrmodule() for an ELF address, but an
+offline-reported PIE sits at libdwfl's redzone (0x10000 + bias), so the
+lookup misses and every srcline falls through to the external addr2line.
+The session holds one module; take it directly.
+
+--- a/tools/perf/util/libdw.c
++++ b/tools/perf/util/libdw.c
+@@ -163,6 +163,14 @@
+ 	return DWARF_CB_ABORT;
+ }
+ 
++static int libdw_first_module(Dwfl_Module *mod, void **userdata __maybe_unused,
++			      const char *name __maybe_unused, Dwarf_Addr start __maybe_unused,
++			      void *arg)
++{
++	*(Dwfl_Module **)arg = mod;
++	return DWARF_CB_ABORT;
++}
++
+ int libdw__addr2line(u64 addr, char **file, unsigned int *line_nr,
+ 		     struct dso *dso, bool unwind_inlines,
+ 		     struct inline_node *node, struct symbol *sym)
+@@ -177,7 +185,13 @@
+ 	if (!dwfl)
+ 		return 0;
+ 
+-	mod = dwfl_addrmodule(dwfl, addr);
++	/*
++	 * The session holds this one DSO, reported offline: a PIE (ET_DYN) is
++	 * placed at a redzone, not at 0, so addr (an ELF address) is only valid
++	 * after adding the bias and cannot pick the module.
++	 */
++	mod = NULL;
++	dwfl_getmodules(dwfl, libdw_first_module, &mod, 0);
+ 	if (!mod)
+ 		return 0;
+ 

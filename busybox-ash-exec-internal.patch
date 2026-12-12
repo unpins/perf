@@ -1,0 +1,42 @@
+ash runs inside perf, for perf's own shell scripts (perf archive, perf
+iostat). busybox's applets it already runs from the same binary
+(FEATURE_SH_STANDALONE); this adds the names the binary carries besides
+them (perf itself): such a name skips the PATH search and its exec re-runs
+the binary under that name (unpins_perf.c).
+
+--- a/shell/ash.c
++++ b/shell/ash.c
+@@ -8324,6 +8324,12 @@
+  * have to change the find_command routine as well.
+  * argv[-1] must exist and be writable! See tryexec() for why.
+  */
++/* unpins: commands linked into the binary that carries this shell, besides
++ * busybox's own applets; the second re-runs that binary for one of them and
++ * returns otherwise. Weak: only that binary defines them. */
++extern int unpins_ash_internal(const char *) __attribute__ ((weak));
++extern void unpins_ash_exec(const char *, char **, char **) __attribute__ ((weak));
++
+ static void shellexec(char *prog, char **argv, const char *path, int idx) NORETURN;
+ static void shellexec(char *prog, char **argv, const char *path, int idx)
+ {
+@@ -8334,6 +8340,8 @@
+ 	int applet_no = -1; /* used only by FEATURE_SH_STANDALONE */
+ 
+ 	envp = listvars(VEXPORT, VUNSET, /*strlist:*/ NULL, /*end:*/ NULL);
++	if (unpins_ash_exec)
++		unpins_ash_exec(prog, argv, envp);
+ 	if (strchr(prog, '/') != NULL
+ #if ENABLE_FEATURE_SH_STANDALONE
+ 	 || (applet_no = find_applet_by_name(prog)) >= 0
+@@ -13876,6 +13884,11 @@
+ 		}
+ 	}
+ #endif
++	if (unpins_ash_internal && unpins_ash_internal(name)) {
++		entry->cmdtype = CMDNORMAL;
++		entry->u.index = -1;
++		return;
++	}
+ 
+ 	/* We have to search path. */
+ 	prev = -1;              /* where to start */
