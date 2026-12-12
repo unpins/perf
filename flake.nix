@@ -302,7 +302,7 @@
               $CC -O2 -c miniz.c      -D_GNU_SOURCE -w $MZ -o miniz.o
               # inflates with the libzstd perf already links
               $CC -O2 -c unpin_zstd.c -D_GNU_SOURCE -w $MZ -o unpin_zstd.o
-              $CC -O2 -c ${./unpins_perf.c} -o unpins_perf.o
+              $CC -O2 -c ${./unpins_perf.c} -DUNPINS_VFS_ROOT='"${vfsRoot}/"' -o unpins_perf.o
             )
             makeFlagsArray+=("EXTRA_PERFLIBS=${p.lib.concatMapStringsSep " " (o: "$PWD/unpin-vfs/${o}.o")
               [ "vfs" "miniz" "unpin_zstd" "unpins_perf" ]} ${busybox}/lib/busybox.o")

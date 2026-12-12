@@ -75,6 +75,9 @@ void unpins_perf_run_script(const char *exec_path, const char **argv)
 	const char **nargv;
 	int argc, i, c;
 
+	/* a perf-<cmd> on disk is perf's own exec to run */
+	if (strncmp(exec_path, UNPINS_VFS_ROOT, strlen(UNPINS_VFS_ROOT)))
+		return;
 	if (asprintf(&path, "%s/%s", exec_path, argv[0]) < 0)
 		return;
 	f = unpin_vfs_fopen(path, "r");
