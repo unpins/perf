@@ -125,6 +125,7 @@
             # ebl, the backends and libcpu into libdw.so only.
             buildPhase = ''
               runHook preBuild
+              make() { command make -j$NIX_BUILD_CORES "$@"; }
               make -C lib
               sed -i 's/\bcrc32\.o\b//' lib/libeu.manifest
               make -C libelf libelf.a
