@@ -221,7 +221,7 @@
               name = "busybox";
               entries = [
                 { from = "main"; to = "unpins_bb_main"; }
-                { from = "find_applet_by_name"; to = "unpins_bb_find_applet"; }
+                { from = "unpins_bb_is_applet"; to = "unpins_bb_is_applet"; }
               ];
               objs = "$objs";
               libs = "$libs";

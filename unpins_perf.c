@@ -15,12 +15,7 @@
 #define UNPINS_SELF "/proc/self/exe"
 
 int unpins_bb_main(int argc, char **argv);
-/* busybox's FAST_FUNC (include/platform.h): on i386 the argument is in a
- * register, and the callee pops */
-#if defined(__i386__)
-__attribute__((regparm(3), stdcall))
-#endif
-int unpins_bb_find_applet(const char *name);
+int unpins_bb_is_applet(const char *name);
 FILE *unpin_vfs_fopen(const char *path, const char *mode);
 
 static const char *base_name(const char *path)
@@ -56,7 +51,7 @@ int unpins_perf_dispatch(int argc, const char **argv, int *rc)
 		return 0;
 	name = base_name(argv[0]);
 	if (!strcmp(name, "perf") || !strncmp(name, "perf-", 5) ||
-	    unpins_bb_find_applet(name) < 0)
+	    !unpins_bb_is_applet(name))
 		return 0;
 	*rc = unpins_bb_main(argc, (char **)argv);
 	return 1;

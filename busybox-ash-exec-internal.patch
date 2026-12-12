@@ -2,11 +2,12 @@ ash runs inside perf, for perf's own shell scripts (perf archive, perf
 iostat). busybox's applets it already runs from the same binary
 (FEATURE_SH_STANDALONE); this adds the names the binary carries besides
 them (perf itself): such a name skips the PATH search and its exec re-runs
-the binary under that name (unpins_perf.c).
+the binary under that name (unpins_perf.c). That binary also asks whether a
+name is an applet, through a wrapper with the plain C ABI.
 
 --- a/shell/ash.c
 +++ b/shell/ash.c
-@@ -8324,6 +8324,12 @@
+@@ -8324,6 +8324,19 @@ tryexec(IF_FEATURE_SH_STANDALONE(int applet_no,) const char *cmd, char **argv, c
   * have to change the find_command routine as well.
   * argv[-1] must exist and be writable! See tryexec() for why.
   */
@@ -16,10 +17,17 @@ the binary under that name (unpins_perf.c).
 +extern int unpins_ash_internal(const char *) __attribute__ ((weak));
 +extern void unpins_ash_exec(const char *, char **, char **) __attribute__ ((weak));
 +
++/* unpins: whether `name` is an applet, for that binary; plain C ABI, which
++ * FAST_FUNC is not on i386 */
++int unpins_bb_is_applet(const char *name)
++{
++	return find_applet_by_name(name) >= 0;
++}
++
  static void shellexec(char *prog, char **argv, const char *path, int idx) NORETURN;
  static void shellexec(char *prog, char **argv, const char *path, int idx)
  {
-@@ -8334,6 +8340,8 @@
+@@ -8334,6 +8347,8 @@ static void shellexec(char *prog, char **argv, const char *path, int idx)
  	int applet_no = -1; /* used only by FEATURE_SH_STANDALONE */
  
  	envp = listvars(VEXPORT, VUNSET, /*strlist:*/ NULL, /*end:*/ NULL);
@@ -28,7 +36,7 @@ the binary under that name (unpins_perf.c).
  	if (strchr(prog, '/') != NULL
  #if ENABLE_FEATURE_SH_STANDALONE
  	 || (applet_no = find_applet_by_name(prog)) >= 0
-@@ -13876,6 +13884,11 @@
+@@ -13876,6 +13891,11 @@ find_command(char *name, struct cmdentry *entry, int act, const char *path)
  		}
  	}
  #endif
