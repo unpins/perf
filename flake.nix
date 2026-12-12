@@ -322,8 +322,8 @@
           # to make target". fixdep cannot drop them, since kbuild falls back
           # to the raw depfile when fixdep is not built yet.
           preInstall = (o.preInstall or "") + ''
-            find .. \( -name '*.cmd' -o -name '*.d' \) -type f \
-              -exec sed -i -E 's#(^|[[:space:]])/__unpin_[^[:space:]]*##g' {} +
+            { grep -rlZ --include='*.cmd' --include='*.d' /__unpin_ .. || true; } \
+              | xargs -0r sed -i -E 's#(^|[[:space:]])/__unpin_[^[:space:]]*##g'
           '';
           postInstall = ''
             mv "$out${vfsRoot}"/* "$out/"
