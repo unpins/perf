@@ -215,7 +215,7 @@
             postBuild = ''
               line=$(sed -n 's/.*-o busybox_unstripped //p' busybox_unstripped.out | tr ' ' '\n')
               objs=$(echo "$line" | grep -E '\.(o|a)$')
-              libs=$(echo "$line" | grep -E '^-l' | sort -u || true)
+              libs=$(echo "$line" | grep -E '^-l' | awk '!seen[$0]++' || true)
             '' + relocatable {
               name = "busybox";
               entries = [
