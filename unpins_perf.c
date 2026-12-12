@@ -50,8 +50,7 @@ int unpins_perf_dispatch(int argc, const char **argv, int *rc)
 	if (!argv[0])
 		return 0;
 	name = base_name(argv[0]);
-	if (!strcmp(name, "perf") || !strncmp(name, "perf-", 5) ||
-	    !unpins_bb_is_applet(name))
+	if (!unpins_bb_is_applet(name))
 		return 0;
 	*rc = unpins_bb_main(argc, (char **)argv);
 	return 1;
@@ -66,9 +65,9 @@ void unpins_perf_run_script(const char *exec_path, const char **argv)
 {
 	char *path, *script = NULL;
 	size_t len = 0;
-	FILE *f, *mem;
-	const char **nargv;
-	int argc, i, c;
+	FILE *f;
+	const char **nargv = NULL;
+	int argc, i;
 
 	/* a perf-<cmd> on disk is perf's own exec to run */
 	if (strncmp(exec_path, UNPINS_VFS_ROOT, strlen(UNPINS_VFS_ROOT)))
@@ -79,27 +78,21 @@ void unpins_perf_run_script(const char *exec_path, const char **argv)
 	free(path);
 	if (!f)
 		return;
-	mem = open_memstream(&script, &len);
-	if (!mem) {
-		fclose(f);
-		return;
+	/* the whole script: it holds no NUL */
+	if (getdelim(&script, &len, '\0', f) >= 0) {
+		for (argc = 0; argv[argc]; argc++)
+			;
+		nargv = calloc(argc + 4, sizeof(*nargv));
 	}
-	while ((c = getc(f)) != EOF)
-		putc(c, mem);
 	fclose(f);
-	fclose(mem);
-
-	for (argc = 0; argv[argc]; argc++)
-		;
-	nargv = calloc(argc + 4, sizeof(*nargv));
-	if (!nargv)
-		return;
-	nargv[0] = "sh";
-	nargv[1] = "-c";
-	nargv[2] = script;
-	for (i = 0; i < argc; i++)	/* argv[0] becomes the script's $0 */
-		nargv[3 + i] = argv[i];
-	execv(UNPINS_SELF, (char **)nargv);
+	if (nargv) {
+		nargv[0] = "sh";
+		nargv[1] = "-c";
+		nargv[2] = script;
+		for (i = 0; i < argc; i++)	/* argv[0] becomes the script's $0 */
+			nargv[3 + i] = argv[i];
+		execv(UNPINS_SELF, (char **)nargv);
+	}
 	free(nargv);
 	free(script);
 }
